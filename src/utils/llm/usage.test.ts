@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EMPTY_USAGE, mergeUsage, toUsage } from './usage'
+import { EMPTY_USAGE, isEmptyUsage, mergeUsage, toUsage } from './usage'
 
 describe('toUsage', () => {
   it('keeps only the two counters and drops provider extras', () => {
@@ -60,5 +60,18 @@ describe('mergeUsage', () => {
         },
       ),
     ).toEqual({ prompt_tokens: 3, completion_tokens: 9 })
+  })
+})
+
+describe('isEmptyUsage', () => {
+  it('treats two zeros as "nothing was reported"', () => {
+    expect(isEmptyUsage(EMPTY_USAGE)).toBe(true)
+  })
+
+  it('keeps a partially reported counter', () => {
+    expect(isEmptyUsage({ prompt_tokens: 0, completion_tokens: 12 })).toBe(
+      false,
+    )
+    expect(isEmptyUsage({ prompt_tokens: 7, completion_tokens: 0 })).toBe(false)
   })
 })

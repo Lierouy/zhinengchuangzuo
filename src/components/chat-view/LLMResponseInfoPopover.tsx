@@ -18,6 +18,12 @@ type LLMResponseInfoProps = {
 
 const pad = (value: number): string => String(value).padStart(2, '0')
 
+/**
+ * Empty for a missing or zero count: a `0` reads as "this request was free",
+ * which is the wrong conclusion when the provider simply reported nothing.
+ */
+const formatCount = (value?: number): string => (value ? String(value) : '')
+
 /** `YYYY-MM-DD | HH:mm:ss` on a 24-hour clock, in the local time zone. */
 export function formatTimestamp(timestamp: number): string {
   const date = new Date(timestamp)
@@ -46,40 +52,36 @@ export default function LLMResponseInfoPopover({
         avoidCollisions={true}
       >
         <div className="zncz-llm-info-tokens">
-          {usage && (
-            <div className="zncz-llm-info-tokens-grid">
-              <div className="zncz-llm-info-token-row">
-                <ArrowUpToLine className="zncz-llm-info-icon--input" />
-                <span>输入：</span>
-                <span className="zncz-llm-info-token-value">
-                  {usage.prompt_tokens}
-                </span>
-              </div>
-              <div className="zncz-llm-info-token-row">
-                <ArrowDownFromLine className="zncz-llm-info-icon--output" />
-                <span>输出：</span>
-                <span className="zncz-llm-info-token-value">
-                  {usage.completion_tokens}
-                </span>
-              </div>
-              <div className="zncz-llm-info-token-row zncz-llm-info-token-time">
-                <Hourglass className="zncz-llm-info-icon--time" />
-                <span>时间：</span>
-                <span className="zncz-llm-info-token-value">
-                  {createdAt === undefined ? '' : formatTimestamp(createdAt)}
-                </span>
-              </div>
-            </div>
-          )}
-          {model && (
-            <div className="zncz-llm-info-footer-row">
-              <Activity className="zncz-llm-info-icon--footer" />
-              <span>模型：</span>
-              <span className="zncz-llm-info-model zncz-llm-info-footer-value">
-                {model}
+          <div className="zncz-llm-info-tokens-grid">
+            <div className="zncz-llm-info-token-row">
+              <ArrowUpToLine className="zncz-llm-info-icon--input" />
+              <span>输入：</span>
+              <span className="zncz-llm-info-token-value">
+                {formatCount(usage?.prompt_tokens)}
               </span>
             </div>
-          )}
+            <div className="zncz-llm-info-token-row">
+              <ArrowDownFromLine className="zncz-llm-info-icon--output" />
+              <span>输出：</span>
+              <span className="zncz-llm-info-token-value">
+                {formatCount(usage?.completion_tokens)}
+              </span>
+            </div>
+            <div className="zncz-llm-info-token-row zncz-llm-info-token-time">
+              <Hourglass className="zncz-llm-info-icon--time" />
+              <span>时间：</span>
+              <span className="zncz-llm-info-token-value">
+                {createdAt === undefined ? '' : formatTimestamp(createdAt)}
+              </span>
+            </div>
+          </div>
+          <div className="zncz-llm-info-footer-row">
+            <Activity className="zncz-llm-info-icon--footer" />
+            <span>模型：</span>
+            <span className="zncz-llm-info-model zncz-llm-info-footer-value">
+              {model ?? ''}
+            </span>
+          </div>
         </div>
       </Popover.Content>
     </Popover.Root>

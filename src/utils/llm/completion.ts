@@ -8,7 +8,7 @@ import {
 import { ResponseUsage } from '../../types/response'
 
 import { createTagInterceptor, interceptTagContent } from './reasoning'
-import { EMPTY_USAGE, mergeUsage, toUsage } from './usage'
+import { EMPTY_USAGE, isEmptyUsage, mergeUsage, toUsage } from './usage'
 
 /** Appended to the answer when the model hit its output limit. */
 const TRUNCATION_SUFFIX = '\n(截断)'
@@ -123,7 +123,6 @@ async function runStreamingCompletion({
         role: 'assistant',
         content: '',
         metadata: {
-          usage: { ...EMPTY_USAGE },
           model: model.model,
           // Local clock, in milliseconds: the moment the answer started to
           // arrive. Provider timestamps are not portable (Anthropic has none).
@@ -143,7 +142,12 @@ async function runStreamingCompletion({
       reasoning: intercepted.reasoning || undefined,
       metadata: {
         ...assistantMessage.metadata,
-        usage: mergeUsage(currentUsage, chunk.usage),
+        // `usage` is only created once a chunk actually carries one. A provider
+        // that ignores `include_usage` then leaves no key at all, instead of a
+        // `{0, 0}` that reads as "this request was free".
+        ...(chunk.usage
+          ? { usage: mergeUsage(currentUsage, chunk.usage) }
+          : {}),
       },
     }
 
@@ -214,13 +218,16 @@ async function runNonStreamingCompletion({
     throw new EmptyResponseError()
   }
 
+  const usage = toUsage(response.usage)
+
   onUpdate({
     id: `assistant-${Date.now()}`,
     role: 'assistant',
     content,
     reasoning: intercepted.reasoning || undefined,
     metadata: {
-      usage: toUsage(response.usage),
+      // Same rule as the streaming path: an all-zero report is not stored.
+      ...(isEmptyUsage(usage) ? {} : { usage }),
       // Same configured name the streaming path records; providers may echo an
       // internal model id in `response.model` instead.
       model: model.model,

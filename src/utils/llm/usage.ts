@@ -36,3 +36,12 @@ export function mergeUsage(
     completion_tokens: next?.completion_tokens ?? current.completion_tokens,
   }
 }
+
+/**
+ * True when no counter ever arrived, e.g. a provider that ignores
+ * `stream_options.include_usage`. Such a report is worse than no report: showing
+ * `0` claims the request was free, so callers drop it instead of storing it.
+ */
+export function isEmptyUsage(usage: ResponseUsage): boolean {
+  return usage.prompt_tokens === 0 && usage.completion_tokens === 0
+}
