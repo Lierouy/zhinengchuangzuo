@@ -58,9 +58,9 @@ export type HandleReferenceScan = {
  * Resolves the links of `source` in document order. Links to the source itself,
  * to non-markdown files and in-document anchors are skipped.
  *
- * A whole-file link supersedes the excerpts of the same file collected before
- * it, but only once that link is actually accepted, so links beyond `maxLinks`
- * never affect earlier content. Returns `null` when the file is not indexed yet.
+ * Repeated links to the same target are collapsed, but a whole-file link and an
+ * excerpt of that file are distinct targets: linking both includes both, in
+ * whichever order they appear. Returns `null` when the file is not indexed yet.
  */
 export function resolveHandleReferences(
   app: App,
@@ -118,23 +118,15 @@ export function resolveHandleReferences(
     const { target, subpath, link } = candidate
     if (!subpath) {
       if (wholeFiles.has(target.path)) continue
-      // A whole-file link replaces the excerpts and notes about that file, which
-      // frees content and note budget before the cap is checked: `[[note]]` after
-      // two excerpts of the same note must not be rejected for replacing them.
-      const superseded = findSupersededReferences(references, target.path)
-      if (contentCount - superseded.excerpts >= maxLinks) {
+      if (contentCount >= maxLinks) {
         truncated = true
         continue
       }
-      for (const index of superseded.indexes) references.splice(index, 1)
       wholeFiles.add(target.path)
-      contentCount -= superseded.excerpts
-      noteCount -= superseded.notes
       contentCount += 1
       references.push({ kind: 'file', link, file: target })
       continue
     }
-    if (wholeFiles.has(target.path)) continue
 
     // Case-sensitive like `resolveSubpath`: `#Intro` and `#intro` are different
     // targets, and merging them before resolving would either hide a broken link
@@ -175,42 +167,6 @@ export function resolveHandleReferences(
   }
 
   return { references, truncated }
-}
-
-type SupersededReferences = {
-  indexes: number[]
-  excerpts: number
-  notes: number
-}
-
-/**
- * Positions of the references a whole-file link of `path` replaces, with the
- * budget each of them held. Indexes descend so the caller can splice them out in
- * order.
- */
-function findSupersededReferences(
-  references: HandleReference[],
-  path: string,
-): SupersededReferences {
-  const superseded: SupersededReferences = {
-    indexes: [],
-    excerpts: 0,
-    notes: 0,
-  }
-  for (let i = references.length - 1; i >= 0; i -= 1) {
-    const reference = references[i]
-    if (reference.kind === 'excerpt' && reference.file.path === path) {
-      superseded.excerpts += 1
-      superseded.indexes.push(i)
-    } else if (
-      reference.kind === 'missing-excerpt' &&
-      reference.path === path
-    ) {
-      superseded.notes += 1
-      superseded.indexes.push(i)
-    }
-  }
-  return superseded
 }
 
 /**

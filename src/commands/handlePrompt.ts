@@ -1,6 +1,6 @@
 // File bodies are trimmed like excerpt text, so a trailing newline in the
 // source file does not add a blank line before `</body>`.
-export function buildBrowsingFileBlock(path: string, content: string): string {
+function buildBrowsingFileBlock(path: string, content: string): string {
   return `<file type="用户正在浏览">\n<path>${path}</path>\n<body>\n${content.trim()}\n</body>\n</file>\n`
 }
 

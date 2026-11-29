@@ -29,7 +29,7 @@ export function formatTimestamp(timestamp: number): string {
   const date = new Date(timestamp)
   const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
   const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-  return `${day} | ${time}`
+  return `${day} / ${time}`
 }
 
 export default function LLMResponseInfoPopover({

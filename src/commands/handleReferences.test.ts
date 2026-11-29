@@ -191,7 +191,7 @@ describe('resolveHandleReferences', () => {
     expect(scan.truncated).toBe(false)
   })
 
-  it('ignores excerpts of a file that was already included whole', () => {
+  it('includes an excerpt linked after the whole file', () => {
     const { app, source } = createApp({
       links: [{ link: 'note' }, { link: 'note#Intro' }],
       targets: { note: makeTFile('notes/note.md') },
@@ -200,11 +200,14 @@ describe('resolveHandleReferences', () => {
 
     const scan = expectScan(resolveHandleReferences(app, source, 30))
 
-    expect(scan.references.map((reference) => reference.kind)).toEqual(['file'])
+    expect(scan.references.map((reference) => reference.kind)).toEqual([
+      'file',
+      'excerpt',
+    ])
     expect(scan.truncated).toBe(false)
   })
 
-  it('replaces earlier excerpts with the whole file at the cap', () => {
+  it('keeps an excerpt linked before the whole file at the cap', () => {
     const { app, source } = createApp({
       links: [{ link: 'note#Intro' }, { link: 'note' }],
       targets: { note: makeTFile('notes/note.md') },
@@ -215,15 +218,16 @@ describe('resolveHandleReferences', () => {
 
     expect(scan.references).toHaveLength(1)
     expect(scan.references[0]).toMatchObject({
-      kind: 'file',
-      link: '[[note]]',
-      file: { path: 'notes/note.md' },
+      kind: 'excerpt',
+      link: '[[note#Intro]]',
+      start: 0,
+      end: 5,
     })
-    // The excerpt is replaced instead of added on top, so the cap still holds.
-    expect(scan.truncated).toBe(false)
+    // Both links count toward the cap, so the whole file is dropped.
+    expect(scan.truncated).toBe(true)
   })
 
-  it('reclaims the note budget when a whole file replaces a missing excerpt', () => {
+  it('keeps a missing excerpt when the whole file is linked later', () => {
     const { app, source } = createApp({
       links: [{ link: 'note#gone' }, { link: 'note' }, { link: 'missing' }],
       targets: { note: makeTFile('notes/note.md') },
@@ -232,10 +236,10 @@ describe('resolveHandleReferences', () => {
     const scan = expectScan(resolveHandleReferences(app, source, 1))
 
     expect(scan.references.map((reference) => reference.kind)).toEqual([
+      'missing-excerpt',
       'file',
-      'missing-file',
     ])
-    expect(scan.truncated).toBe(false)
+    expect(scan.truncated).toBe(true)
   })
 
   it('reports truncation when the content cap stops a resolved excerpt', () => {

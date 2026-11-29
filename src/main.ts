@@ -5,6 +5,7 @@ import {
   MarkdownView,
   Notice,
   Plugin,
+  WorkspaceLeaf,
   normalizePath,
 } from 'obsidian'
 
@@ -258,26 +259,33 @@ export default class ZhinengchuangzuoPlugin extends Plugin {
       await this.app.workspace.revealLeaf(leaf)
       return
     }
+  }
 
-    await this.app.workspace.revealLeaf(
-      this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0],
+  /** The leaf hosting the chat view, or null when the view is closed. */
+  private findChatViewLeaf(): WorkspaceLeaf | null {
+    return (
+      this.app.workspace
+        .getLeavesOfType(CHAT_VIEW_TYPE)
+        .find((leaf) => leaf.view instanceof ChatView) ?? null
     )
   }
 
   async addSelectionToChat(editor: Editor, view: MarkdownView) {
+    // The selection is inserted into the chat view, so a closed view makes the
+    // command a no-op instead of opening it and stealing focus.
+    if (!this.findChatViewLeaf()) return
+
     const data = await getMentionableBlockData(editor, view)
     if (!data) return
 
-    const leaves = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)
-    if (leaves.length === 0 || !(leaves[0].view instanceof ChatView)) {
-      await this.activateChatView(data)
-      return
-    }
+    // The view may have been closed while the selection was read.
+    const leaf = this.findChatViewLeaf()
+    if (!leaf || !(leaf.view instanceof ChatView)) return
 
     // bring leaf to foreground (uncollapse sidebar if it's collapsed)
-    await this.app.workspace.revealLeaf(leaves[0])
+    await this.app.workspace.revealLeaf(leaf)
 
-    const chatView = leaves[0].view
+    const chatView = leaf.view
     chatView.addSelectionToChat(data)
     chatView.focusMessage()
   }

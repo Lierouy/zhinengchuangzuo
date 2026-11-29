@@ -22,7 +22,7 @@ type UseHandleStreamParams = {
   registerAbortController: (controller: AbortController) => () => void
 }
 
-export type UseHandleStream = {
+type UseHandleStream = {
   /** Streams the "handle this file" prompt into the conversation. */
   startHandleStream: (input: HandleStreamInput) => Promise<void>
   /** True while this hook owns a running stream. */
@@ -88,7 +88,6 @@ export function useHandleStream({
           unregister()
         }
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') return
         if (error instanceof EmptyResponseError) {
           // One failure, one dialog: the modal replaces the generic notice.
           new ErrorModal(app, 'Error', error.message).open()

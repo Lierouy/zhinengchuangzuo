@@ -30,16 +30,12 @@ async function resolveSystemPrompt(
   return template?.content.trim() ?? ''
 }
 
-/**
- * True while the chat view is answering. The handle command is dropped silently
- * in that case (no notice, no interrupt) and can be retried once the answer
- * finished or was stopped.
- */
-function isChatStreaming(plugin: ZhinengchuangzuoPlugin): boolean {
+/** The open chat view, or null when its leaf is closed. */
+function findChatView(plugin: ZhinengchuangzuoPlugin): ChatView | null {
   const leaf = plugin.app.workspace
     .getLeavesOfType(CHAT_VIEW_TYPE)
     .find((candidate) => candidate.view instanceof ChatView)
-  return leaf?.view instanceof ChatView && leaf.view.isStreaming()
+  return leaf?.view instanceof ChatView ? leaf.view : null
 }
 
 /**
@@ -50,9 +46,11 @@ export async function handleCurrentFile(
   plugin: ZhinengchuangzuoPlugin,
 ): Promise<void> {
   if (plugin.handleInProgress) return
-  // Checked before reading any file or showing any notice: a running answer must
-  // not be interrupted, and the command simply does nothing while it streams.
-  if (isChatStreaming(plugin)) return
+  // Checked before reading any file or showing any notice. The answer is written
+  // into the chat view, so a closed view makes the command a no-op instead of
+  // opening it and stealing focus; a running answer must not be interrupted.
+  const chatView = findChatView(plugin)
+  if (!chatView || chatView.isStreaming()) return
   plugin.handleInProgress = true
 
   try {
@@ -136,20 +134,13 @@ async function openChatAndStream(
   input: HandleStreamInput,
 ): Promise<void> {
   const workspace = plugin.app.workspace
-  const existingLeaf = workspace
-    .getLeavesOfType(CHAT_VIEW_TYPE)
-    .find((leaf) => leaf.view instanceof ChatView)
-
-  if (!existingLeaf) {
-    await plugin.openChatView(true)
-  } else {
-    await workspace.revealLeaf(existingLeaf)
-  }
-
   const leaf = workspace
     .getLeavesOfType(CHAT_VIEW_TYPE)
     .find((candidate) => candidate.view instanceof ChatView)
-  if (leaf && leaf.view instanceof ChatView) {
-    await leaf.view.startHandleStream(input)
-  }
+
+  // The view may have been closed while the files were read.
+  if (!leaf || !(leaf.view instanceof ChatView)) return
+
+  await workspace.revealLeaf(leaf)
+  await leaf.view.startHandleStream(input)
 }
