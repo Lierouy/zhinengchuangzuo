@@ -279,9 +279,8 @@ function PromptItemFormComponent({
       )}
       <div style={{ marginTop: '3px' }} />
       <ObsidianSetting>
-        {/* Cancel on the left, action on the right. */}
-        <ObsidianButton text="取消" onClick={onClose} />
         <ObsidianButton text="保存" onClick={handleSubmit} cta />
+        <ObsidianButton text="取消" onClick={onClose} />
       </ObsidianSetting>
     </>
   )

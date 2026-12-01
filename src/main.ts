@@ -65,7 +65,7 @@ export default class ZhinengchuangzuoPlugin extends Plugin {
 
     this.addCommand({
       id: 'add-selection-to-chat',
-      name: '添加选中文本到会话',
+      name: '提交选中文本',
       editorCallback: (
         editor: Editor,
         ctx: MarkdownView | MarkdownFileInfo,

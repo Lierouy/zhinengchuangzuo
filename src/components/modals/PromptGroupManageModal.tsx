@@ -335,9 +335,8 @@ function PromptGroupManageModalComponent({
         onStartAdd={handleStartAdd}
       />
       <ObsidianSetting>
-        {/* Cancel on the left, action on the right. */}
-        <ObsidianButton text="取消" onClick={handleCancel} />
         <ObsidianButton text="保存" onClick={handleSave} cta />
+        <ObsidianButton text="取消" onClick={handleCancel} />
       </ObsidianSetting>
     </>
   )

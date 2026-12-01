@@ -48,7 +48,7 @@ describe('deriveChatTitle', () => {
 
   it('truncates to the shared name length limit', () => {
     const title = deriveChatTitle([assistant('x'.repeat(100))])
-    expect(title).toHaveLength(40)
+    expect(title).toHaveLength(30)
   })
 
   it('falls back when there is no message or no usable text', () => {
