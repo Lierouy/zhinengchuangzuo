@@ -56,10 +56,7 @@ export async function handleCurrentFile(
   try {
     const app = plugin.app
     const file = app.workspace.getActiveFile()
-    if (!file) {
-      new Notice('No open files are available for handle')
-      return
-    }
+    if (!file) return
     if (file.extension !== 'md') {
       new Notice('Only markdown notes can be handled')
       return
