@@ -39,6 +39,11 @@ type UseChatHistory = {
   getChatMessagesById: (id: string) => Promise<ChatMessage[] | null>
   updateConversationTitle: (id: string, title: string) => Promise<void>
   chatList: ChatConversationMetadata[]
+  /**
+   * True once the conversation list has been read from disk, even when the
+   * result is empty or the read failed.
+   */
+  initialListLoaded: boolean
   /** Re-reads the conversation list from disk. */
   refreshChatList: () => Promise<void>
   /** Drops a save that is still waiting for its debounce window. */
@@ -49,6 +54,7 @@ export function useChatHistory(): UseChatHistory {
   const app = useApp()
   const chatManager = useChatManager()
   const [chatList, setChatList] = useState<ChatConversationMetadata[]>([])
+  const [initialListLoaded, setInitialListLoaded] = useState(false)
   /**
    * Conversations this view has seen on disk. A save whose target is missing
    * only creates a file for a conversation that was never stored; if it was
@@ -73,6 +79,8 @@ export function useChatHistory(): UseChatHistory {
     } catch (error) {
       // Never leave an unhandled rejection behind; the previous list stays.
       console.error('Failed to load the conversation list', error)
+    } finally {
+      setInitialListLoaded(true)
     }
   }, [chatManager])
 
@@ -199,6 +207,7 @@ export function useChatHistory(): UseChatHistory {
     getChatMessagesById,
     updateConversationTitle,
     chatList,
+    initialListLoaded,
     refreshChatList: fetchChatList,
     cancelPendingSaves,
   }

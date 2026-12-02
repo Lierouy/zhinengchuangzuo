@@ -1,4 +1,12 @@
-import { App, Editor, MarkdownView, TFile, TFolder, Vault } from 'obsidian'
+import {
+  App,
+  Editor,
+  MarkdownFileInfo,
+  MarkdownView,
+  TFile,
+  TFolder,
+  Vault,
+} from 'obsidian'
 
 import { MentionableBlockData } from '../types/mentionable'
 
@@ -42,7 +50,7 @@ export function getFolderMarkdownFiles(folder: TFolder): TFile[] {
 
 export async function getMentionableBlockData(
   editor: Editor,
-  view: MarkdownView,
+  view: MarkdownFileInfo,
 ): Promise<MentionableBlockData | null> {
   const file = view.file
   if (!file) return null

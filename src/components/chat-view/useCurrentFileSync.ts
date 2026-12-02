@@ -1,16 +1,17 @@
 import { App, TFile } from 'obsidian'
 import { useCallback, useEffect } from 'react'
 
-import { ChatMessage, ChatUserMessage } from '../../types/chat'
+import { ChatUserMessage } from '../../types/chat'
 import { getOpenFiles } from '../../utils/obsidian'
 
 type UseCurrentFileSyncParams = {
   app: App
-  /** The message whose badge list is currently focused (input or history). */
+  /**
+   * Null while nothing is focused, e.g. right after a data reset, which leaves
+   * the input untouched.
+   */
   focusedMessageId: string | null
-  inputMessageId: string
   setInputMessage: React.Dispatch<React.SetStateAction<ChatUserMessage>>
-  setChatMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>
 }
 
 type Mentionables = ChatUserMessage['mentionables']
@@ -51,48 +52,21 @@ function withCurrentFile(
 }
 
 /**
- * Keeps the `current-file` mentionable in sync with the active editor.
- *
- * When no real file is open the mentionable is removed; otherwise it is
- * replaced (always at position 0) on the focused message — which is either the
- * input box or a message from the history.
+ * Keeps the `current-file` mentionable of the input box in sync with the active
+ * editor: removed when no real file is open, otherwise replaced at position 0.
  */
 export function useCurrentFileSync({
   app,
   focusedMessageId,
-  inputMessageId,
   setInputMessage,
-  setChatMessages,
 }: UseCurrentFileSyncParams): void {
   const handleActiveLeafChange = useCallback(() => {
     const activeFile = app.workspace.getActiveFile()
 
     // If there's no active file or no open markdown files, remove any
-    // existing `current-file` mentionables from the input or focused message.
+    // existing `current-file` mentionables from the input.
     const openFiles = getOpenFiles(app)
     const noRealFileOpen = !activeFile || openFiles.length === 0
-
-    // Applies `transform` to the focused history message only, and keeps the
-    // previous array when nothing changed so an unrelated layout change cannot
-    // mark the conversation dirty and trigger a save.
-    const updateFocusedHistoryMessage = (
-      transform: (mentionables: Mentionables) => Mentionables,
-    ) => {
-      if (!focusedMessageId || inputMessageId === focusedMessageId) return
-      setChatMessages((prev) => {
-        let changed = false
-        const next = prev.map((message) => {
-          if (message.id !== focusedMessageId || message.role !== 'user') {
-            return message
-          }
-          const mentionables = transform(message.mentionables)
-          if (mentionables === message.mentionables) return message
-          changed = true
-          return { ...message, mentionables }
-        })
-        return changed ? next : prev
-      })
-    }
 
     if (noRealFileOpen) {
       setInputMessage((prev) => {
@@ -101,26 +75,18 @@ export function useCurrentFileSync({
           ? prev
           : { ...prev, mentionables }
       })
-      updateFocusedHistoryMessage(withoutCurrentFile)
       return
     }
 
     if (!focusedMessageId) return
 
-    if (inputMessageId === focusedMessageId) {
-      setInputMessage((prev) => {
-        const mentionables = withCurrentFile(prev.mentionables, activeFile)
-        return mentionables === prev.mentionables
-          ? prev
-          : { ...prev, mentionables }
-      })
-      return
-    }
-
-    updateFocusedHistoryMessage((mentionables) =>
-      withCurrentFile(mentionables, activeFile),
-    )
-  }, [app, focusedMessageId, inputMessageId, setChatMessages, setInputMessage])
+    setInputMessage((prev) => {
+      const mentionables = withCurrentFile(prev.mentionables, activeFile)
+      return mentionables === prev.mentionables
+        ? prev
+        : { ...prev, mentionables }
+    })
+  }, [app, focusedMessageId, setInputMessage])
 
   useEffect(() => {
     const workspace = app.workspace

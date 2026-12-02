@@ -5,7 +5,6 @@ import {
   MarkdownView,
   Notice,
   Plugin,
-  WorkspaceLeaf,
   normalizePath,
 } from 'obsidian'
 
@@ -22,6 +21,7 @@ import { ZhinengchuangzuoSettingTab } from './settings/SettingTab'
 import { MentionableBlockData } from './types/mentionable'
 import { disposeSearchIndex } from './utils/fuzzy-search'
 import { ensureFolderExists, getMentionableBlockData } from './utils/obsidian'
+import { CONSOLE_HINT, reportError } from './utils/reportError'
 
 const arrayLength = (value: unknown): number =>
   Array.isArray(value) ? value.length : 0
@@ -60,7 +60,7 @@ export default class ZhinengchuangzuoPlugin extends Plugin {
     this.addCommand({
       id: 'open-new-chat',
       name: '开启助手会话',
-      callback: () => this.openChatView(false),
+      callback: () => this.openChatView(),
     })
 
     this.addCommand({
@@ -70,7 +70,7 @@ export default class ZhinengchuangzuoPlugin extends Plugin {
         editor: Editor,
         ctx: MarkdownView | MarkdownFileInfo,
       ) => {
-        void this.addSelectionToChat(editor, ctx as MarkdownView)
+        void this.addSelectionToChat(editor, ctx)
       },
     })
 
@@ -220,73 +220,79 @@ export default class ZhinengchuangzuoPlugin extends Plugin {
     }
   }
 
-  async openChatView(openNewChat = false) {
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView)
-    const editor = view?.editor
-    if (!view || !editor) {
-      await this.activateChatView(undefined, openNewChat)
-      return
+  async openChatView() {
+    try {
+      // The editor always exists on a `MarkdownView`; only the view itself can be
+      // missing (no note open, or a non-markdown leaf is active).
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView)
+      if (!view) {
+        await this.activateChatView()
+        return
+      }
+      const selectedBlockData = await getMentionableBlockData(view.editor, view)
+      await this.activateChatView(selectedBlockData ?? undefined)
+    } catch (error) {
+      reportError(`Failed to open the chat view, ${CONSOLE_HINT}`, error)
     }
-    const selectedBlockData = await getMentionableBlockData(editor, view)
-    await this.activateChatView(selectedBlockData ?? undefined, openNewChat)
   }
 
   /**
-   * Opens (or focuses) the chat view and optionally starts a new conversation.
-   * The selected block is passed imperatively through `ChatRef` so it can never
-   * leak into a later open when the view already exists.
+   * Focuses the chat view, creating it in the right sidebar when it is not open
+   * yet, and adds the current selection to the input. A newly created view
+   * queues the selection until its conversation list has loaded, because the
+   * automatic "most recent conversation" load replaces the input box.
    */
-  async activateChatView(
-    selectedBlock?: MentionableBlockData,
-    openNewChat = false,
-  ) {
-    let leaf = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0]
+  async activateChatView(selectedBlock?: MentionableBlockData) {
+    let chatView = this.findChatView()
 
-    await (leaf ?? this.app.workspace.getRightLeaf(false))?.setViewState({
-      type: CHAT_VIEW_TYPE,
-      active: true,
-    })
-
-    // Re-acquire after setViewState (React may have remounted the component)
-    leaf = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0]
-
-    if (leaf && leaf.view instanceof ChatView) {
-      if (openNewChat) {
-        leaf.view.openNewChat(selectedBlock)
-      } else if (selectedBlock) {
-        leaf.view.addSelectionToChat(selectedBlock)
+    if (!chatView) {
+      const leaf = this.app.workspace.getRightLeaf(false)
+      if (!leaf) {
+        new Notice('Failed to open the chat view, no sidebar leaf is available')
+        return
       }
-      await this.app.workspace.revealLeaf(leaf)
-      return
+      await leaf.setViewState({ type: CHAT_VIEW_TYPE, active: true })
+      // Re-acquire after setViewState (React may have remounted the component)
+      chatView = this.findChatView()
+      if (!chatView) return
     }
+
+    if (selectedBlock) {
+      chatView.addSelectionToChat(selectedBlock)
+    }
+    await this.app.workspace.revealLeaf(chatView.leaf)
   }
 
-  /** The leaf hosting the chat view, or null when the view is closed. */
-  private findChatViewLeaf(): WorkspaceLeaf | null {
-    return (
-      this.app.workspace
-        .getLeavesOfType(CHAT_VIEW_TYPE)
-        .find((leaf) => leaf.view instanceof ChatView) ?? null
-    )
+  /** The open chat view, or null when its leaf is closed. */
+  private findChatView(): ChatView | null {
+    const leaf = this.app.workspace
+      .getLeavesOfType(CHAT_VIEW_TYPE)
+      .find((candidate) => candidate.view instanceof ChatView)
+    const view = leaf?.view
+    return view instanceof ChatView ? view : null
   }
 
-  async addSelectionToChat(editor: Editor, view: MarkdownView) {
-    // The selection is inserted into the chat view, so a closed view makes the
-    // command a no-op instead of opening it and stealing focus.
-    if (!this.findChatViewLeaf()) return
+  async addSelectionToChat(editor: Editor, view: MarkdownFileInfo) {
+    try {
+      // The selection is inserted into the chat view, so a closed view makes the
+      // command a no-op instead of opening it and stealing focus.
+      if (!this.findChatView()) return
 
-    const data = await getMentionableBlockData(editor, view)
-    if (!data) return
+      const data = await getMentionableBlockData(editor, view)
+      if (!data) return
 
-    // The view may have been closed while the selection was read.
-    const leaf = this.findChatViewLeaf()
-    if (!leaf || !(leaf.view instanceof ChatView)) return
+      // The view may have been closed while the selection was read.
+      const chatView = this.findChatView()
+      if (!chatView) return
 
-    // bring leaf to foreground (uncollapse sidebar if it's collapsed)
-    await this.app.workspace.revealLeaf(leaf)
-
-    const chatView = leaf.view
-    chatView.addSelectionToChat(data)
-    chatView.focusMessage()
+      // bring leaf to foreground (uncollapse sidebar if it's collapsed)
+      await this.app.workspace.revealLeaf(chatView.leaf)
+      chatView.addSelectionToChat(data)
+    } catch (error) {
+      reportError(
+        `Failed to add the selection to the chat, ${CONSOLE_HINT}`,
+        error,
+      )
+    }
   }
 }

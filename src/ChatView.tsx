@@ -17,6 +17,13 @@ export class ChatView extends ItemView {
   private root: Root | null = null
   private queryClient: QueryClient | null = null
   private chatRef: React.RefObject<ChatRef | null> = React.createRef()
+  /**
+   * Selections that arrived before the conversation list finished loading. The
+   * automatic "most recent conversation" load replaces the input box, so
+   * applying them earlier would lose them.
+   */
+  private pendingSelections: MentionableBlockData[] = []
+  private initialConversationSettled = false
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -38,27 +45,28 @@ export class ChatView extends ItemView {
   }
 
   override async onOpen() {
+    // A reopened view mounts a new Chat that loads the most recent conversation
+    // again, so selections have to wait for that load.
+    this.pendingSelections = []
+    this.initialConversationSettled = false
     this.render()
   }
 
   override async onClose() {
+    this.pendingSelections = []
+    this.initialConversationSettled = false
     this.root?.unmount()
     this.root = null
     this.queryClient?.clear()
     this.queryClient = null
   }
 
-  render() {
-    if (!this.root) {
-      // `contentEl` is Obsidian's public accessor for this container; indexing
-      // into `containerEl.children` would re-derive it from the DOM layout.
-      this.contentEl.empty()
-      this.root = createRoot(this.contentEl)
-    }
-
-    // Reuse a single QueryClient for the lifetime of the view so caches and
-    // in-flight mutations survive re-renders.
-    this.queryClient ??= new QueryClient({
+  private render() {
+    // `onOpen` is the only caller and `onClose` always disposes the previous
+    // root, so the tree is always built on a fresh container.
+    this.contentEl.empty()
+    this.root = createRoot(this.contentEl)
+    this.queryClient = new QueryClient({
       defaultOptions: {
         queries: {
           gcTime: 0, // Immediately garbage collect queries. It prevents memory leak on ChatView close.
@@ -84,7 +92,12 @@ export class ChatView extends ItemView {
             >
               <QueryClientProvider client={this.queryClient}>
                 <React.StrictMode>
-                  <Chat ref={this.chatRef} />
+                  <Chat
+                    ref={this.chatRef}
+                    onInitialConversationSettled={
+                      this.settleInitialConversation
+                    }
+                  />
                 </React.StrictMode>
               </QueryClientProvider>
             </SettingsProvider>
@@ -92,10 +105,6 @@ export class ChatView extends ItemView {
         </PluginProvider>
       </ChatViewProvider>,
     )
-  }
-
-  openNewChat(selectedBlock?: MentionableBlockData) {
-    this.chatRef.current?.openNewChat(selectedBlock)
   }
 
   async startHandleStream(input: HandleStreamInput) {
@@ -106,11 +115,24 @@ export class ChatView extends ItemView {
     return this.chatRef.current?.isStreaming() ?? false
   }
 
-  addSelectionToChat(selectedBlock: MentionableBlockData) {
-    this.chatRef.current?.addSelectionToChat(selectedBlock)
+  /**
+   * Marks the initial conversation load as finished and applies the selections
+   * that arrived while it was running.
+   */
+  settleInitialConversation = (): void => {
+    this.initialConversationSettled = true
+    const pending = this.pendingSelections
+    this.pendingSelections = []
+    for (const block of pending) {
+      this.chatRef.current?.addSelectionToChat(block)
+    }
   }
 
-  focusMessage() {
-    this.chatRef.current?.focusMessage()
+  addSelectionToChat(selectedBlock: MentionableBlockData) {
+    if (!this.initialConversationSettled) {
+      this.pendingSelections.push(selectedBlock)
+      return
+    }
+    this.chatRef.current?.addSelectionToChat(selectedBlock)
   }
 }

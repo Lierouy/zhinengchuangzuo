@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { App, Notice } from 'obsidian'
 import {
+  type ForwardedRef,
   forwardRef,
   useCallback,
   useEffect,
@@ -30,16 +31,12 @@ import {
   ChatUserMessage,
   HandleStreamInput,
 } from '../../types/chat'
-import { MentionableBlock, MentionableBlockData } from '../../types/mentionable'
+import { MentionableBlockData } from '../../types/mentionable'
 import {
   getChatModelProblem,
   notifyChatModelProblem,
 } from '../../utils/chat/chatModel'
-import {
-  countMissingMentionables,
-  getMentionableKey,
-  serializeMentionable,
-} from '../../utils/chat/mentionable'
+import { countMissingMentionables } from '../../utils/chat/mentionable'
 import { groupAssistantMessages } from '../../utils/chat/message-groups'
 import { PromptGenerator } from '../../utils/chat/promptGenerator'
 import { reportError } from '../../utils/reportError'
@@ -74,15 +71,24 @@ const getNewInputMessage = (app: App): ChatUserMessage => {
 }
 
 export type ChatRef = {
-  openNewChat: (selectedBlock?: MentionableBlockData) => void
   addSelectionToChat: (selectedBlock: MentionableBlockData) => void
-  focusMessage: () => void
   startHandleStream: (input: HandleStreamInput) => Promise<void>
   /** True while a response is streaming in this view. */
   isStreaming: () => boolean
 }
 
-const Chat = forwardRef<ChatRef>((_props, ref) => {
+type ChatProps = {
+  /**
+   * Called once the initial conversation list has been read and, when one
+   * exists, the most recent conversation has been loaded.
+   */
+  onInitialConversationSettled?: () => void
+}
+
+function ChatComponent(
+  { onInitialConversationSettled }: ChatProps,
+  ref: ForwardedRef<ChatRef>,
+) {
   const app = useApp()
   const plugin = usePlugin()
   const { settings } = useSettings()
@@ -97,6 +103,7 @@ const Chat = forwardRef<ChatRef>((_props, ref) => {
     getChatMessagesById,
     updateConversationTitle,
     chatList,
+    initialListLoaded,
     refreshChatList,
     cancelPendingSaves,
   } = useChatHistory()
@@ -236,17 +243,12 @@ const Chat = forwardRef<ChatRef>((_props, ref) => {
   useCurrentFileSync({
     app,
     focusedMessageId,
-    inputMessageId: inputMessage.id,
     setInputMessage,
-    setChatMessages,
   })
 
   const { addSelectionToChat } = useMentionables({
-    chatMessages,
     inputMessage,
-    focusedMessageId,
     setInputMessage,
-    setChatMessages,
     highlightMentionable,
   })
 
@@ -297,47 +299,30 @@ const Chat = forwardRef<ChatRef>((_props, ref) => {
     ],
   )
 
-  const handleNewChat = useCallback(
-    (selectedBlock?: MentionableBlockData) => {
-      // The new chat has no messages to save, so nothing would supersede the
-      // pending write of the conversation being left behind.
-      void flushPendingSaves()
-      // 原子更新：同时重置 conversationId 和 chatMessages
-      setConversationState({
-        conversationId: crypto.randomUUID(),
-        chatMessages: [],
-      })
-      setCurrentPage(1)
+  const handleNewChat = useCallback(() => {
+    // The new chat has no messages to save, so nothing would supersede the
+    // pending write of the conversation being left behind.
+    void flushPendingSaves()
+    // 原子更新：同时重置 conversationId 和 chatMessages
+    setConversationState({
+      conversationId: crypto.randomUUID(),
+      chatMessages: [],
+    })
+    setCurrentPage(1)
 
-      const newInputMessage = getNewInputMessage(app)
-      if (selectedBlock) {
-        const mentionableBlock: MentionableBlock = {
-          type: 'block',
-          ...selectedBlock,
-        }
-        newInputMessage.mentionables = [
-          ...newInputMessage.mentionables,
-          mentionableBlock,
-        ]
-        highlightMentionable(
-          getMentionableKey(serializeMentionable(mentionableBlock)),
-        )
-      } else {
-        highlightMentionable(null)
-      }
+    const newInputMessage = getNewInputMessage(app)
+    highlightMentionable(null)
 
-      setInputMessage(newInputMessage)
-      setFocusedMessageId(newInputMessage.id)
-      abortActiveStreams()
-    },
-    [
-      app,
-      abortActiveStreams,
-      flushPendingSaves,
-      highlightMentionable,
-      setCurrentPage,
-    ],
-  )
+    setInputMessage(newInputMessage)
+    setFocusedMessageId(newInputMessage.id)
+    abortActiveStreams()
+  }, [
+    app,
+    abortActiveStreams,
+    flushPendingSaves,
+    highlightMentionable,
+    setCurrentPage,
+  ])
 
   const includeCurrentFileContent =
     settings.chatOptions.includeCurrentFileContent
@@ -402,15 +387,25 @@ const Chat = forwardRef<ChatRef>((_props, ref) => {
     ],
   )
 
-  // 组件初始化时自动加载最近的历史会话（只执行一次）
+  // 组件初始化时自动加载最近的历史会话（只执行一次）。settle 回调要等列表
+  // 读取完成（即使是空列表）才触发，控制器据此释放暂存的选中文本。
   const hasLoadedInitialConversation = useRef(false)
   useEffect(() => {
-    if (chatList.length > 0 && !hasLoadedInitialConversation.current) {
-      hasLoadedInitialConversation.current = true
+    if (!initialListLoaded || hasLoadedInitialConversation.current) return
+    hasLoadedInitialConversation.current = true
+    void (async () => {
       // 取第一个就是最近的会话
-      void handleLoadConversation(chatList[0].id)
-    }
-  }, [chatList, handleLoadConversation])
+      if (chatList.length > 0) {
+        await handleLoadConversation(chatList[0].id)
+      }
+      onInitialConversationSettled?.()
+    })()
+  }, [
+    chatList,
+    handleLoadConversation,
+    initialListLoaded,
+    onInitialConversationSettled,
+  ])
 
   // A full reset deletes every conversation, so drop the in-memory one too:
   // keeping it would let the next save write the deleted conversation back.
@@ -491,12 +486,11 @@ const Chat = forwardRef<ChatRef>((_props, ref) => {
   }, [saveNow])
 
   useImperativeHandle(ref, () => ({
-    openNewChat: (selectedBlock?: MentionableBlockData) =>
-      handleNewChat(selectedBlock),
-    addSelectionToChat,
-    focusMessage: () => {
-      if (!focusedMessageId) return
-      chatUserInputRefs.current.get(focusedMessageId)?.focus()
+    addSelectionToChat: (selectedBlock: MentionableBlockData) => {
+      addSelectionToChat(selectedBlock)
+      // Both entry points (command and ribbon) land here, so the input gets the
+      // focus exactly once, after the excerpt was added.
+      chatUserInputRefs.current.get(inputMessage.id)?.focus()
     },
     startHandleStream,
     isStreaming: hasActiveStreams,
@@ -704,7 +698,8 @@ const Chat = forwardRef<ChatRef>((_props, ref) => {
       </div>
     </ChatContainerContext.Provider>
   )
-})
+}
 
+const Chat = forwardRef<ChatRef, ChatProps>(ChatComponent)
 Chat.displayName = 'Chat'
 export default Chat
